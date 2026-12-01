@@ -3934,6 +3934,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "trafficCoefficient": {
+            "description": "TrafficCoefficient multiplies the traffic a client consumes on this inbound\nbefore it is deducted from their quota (1 = count normally, 2 = every byte\ncounts double). A stored 0 means \"unset\" and behaves as 1.\nIt only affects accounting; the inbound's own up/down counters stay raw.\nLocal Xray inbounds only (NodeID == nil); node inbounds ignore it.",
+            "example": 1,
+            "minimum": 0,
+            "type": "number"
+          },
           "trafficReset": {
             "description": "Traffic reset schedule",
             "enum": [
@@ -3979,6 +3985,7 @@
           "subSortIndex",
           "tag",
           "total",
+          "trafficCoefficient",
           "trafficReset",
           "trafficResetDay",
           "up"
@@ -6758,6 +6765,7 @@
                       "subSortIndex": 1,
                       "tag": "in-443-tcp",
                       "total": 0,
+                      "trafficCoefficient": 1,
                       "trafficReset": "never",
                       "trafficResetDay": 1,
                       "up": 0
@@ -19997,6 +20005,7 @@
                   "subSortIndex": 1,
                   "tag": "in-443-tcp",
                   "total": 0,
+                  "trafficCoefficient": 1,
                   "trafficReset": "never",
                   "trafficResetDay": 1,
                   "up": 0
