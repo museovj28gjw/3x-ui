@@ -2227,6 +2227,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		oldInbound.Remark = inbound.Remark
 		oldInbound.SubSortIndex = inbound.SubSortIndex
 		oldInbound.ExcludeFromSub = inbound.ExcludeFromSub
+		oldInbound.TrafficCoefficient = inbound.TrafficCoefficient
 		oldInbound.Enable = inbound.Enable
 		oldInbound.ExpiryTime = inbound.ExpiryTime
 		oldInbound.TrafficReset = inbound.TrafficReset
@@ -2423,7 +2424,13 @@ func applyInboundUserOps(rt runtime.Runtime, running, next *model.Inbound) bool 
 	}
 	ctx := context.Background()
 	for _, u := range diff.RemovedUsers {
-		if err := rt.RemoveUser(ctx, next, u.Email); err != nil && !xray.IsMissingUserErr(err) {
+		// Remove with the RUNNING inbound, not the next one: the email
+		// Xray holds was produced by the running inbound's coefficient
+		// (e.g. the plain master email when the coefficient was 1), and
+		// RemoveUser derives it through that inbound. Using `next` here
+		// would derive a master email with the NEW coefficient and remove
+		// nothing, leaving the old identity live in the core.
+		if err := rt.RemoveUser(ctx, running, u.Email); err != nil && !xray.IsMissingUserErr(err) {
 			logger.Debug("Unable to remove client", u.Email, "in place on", rt.Name(), ":", err)
 			return false
 		}

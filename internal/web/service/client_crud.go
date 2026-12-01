@@ -43,6 +43,12 @@ func validateClientEmail(email string) error {
 	if hasForbiddenClientChar(email) {
 		return common.NewError("client email contains an invalid character:", email)
 	}
+	// The "#ib-<id>" suffix is reserved for derived Xray identities (see
+	// model.DerivedXrayEmail): a client literally named that way would be
+	// mistaken for another client's traffic on a coefficient inbound.
+	if model.IsDerivedXrayEmail(email) {
+		return common.NewError("client email must not use the reserved '#ib-<id>' suffix:", email)
+	}
 	return nil
 }
 

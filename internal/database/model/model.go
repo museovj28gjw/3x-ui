@@ -60,6 +60,12 @@ type Inbound struct {
 	Remark               string               `json:"remark" form:"remark" example:"VLESS-443"`                                                                                                                     // Human-readable remark
 	SubSortIndex         int                  `json:"subSortIndex" form:"subSortIndex" gorm:"default:1" validate:"omitempty" example:"1"`                                                                           // Sort order of this inbound's links in subscription output only (lower first; negatives allowed; 0/omitted → 1; ties by id)
 	ExcludeFromSub       bool                 `json:"excludeFromSub" form:"excludeFromSub" gorm:"column:exclude_from_sub;default:false" example:"false"`                                                            // Whether to omit this inbound from subscription output while keeping it operational
+	// TrafficCoefficient multiplies the traffic a client consumes on this inbound
+	// before it is deducted from their quota (1 = count normally, 2 = every byte
+	// counts double). A stored 0 means "unset" and behaves as 1.
+	// It only affects accounting; the inbound's own up/down counters stay raw.
+	// Local Xray inbounds only (NodeID == nil); node inbounds ignore it.
+	TrafficCoefficient float64 `json:"trafficCoefficient" form:"trafficCoefficient" gorm:"column:traffic_coefficient;default:1" validate:"omitempty,gte=0" example:"1"`
 	Enable               bool                 `json:"enable" form:"enable" gorm:"index:idx_enable_traffic_reset,priority:1" example:"true"`                                                                         // Whether the inbound is enabled
 	ExpiryTime           int64                `json:"expiryTime" form:"expiryTime"`                                                                                                                                 // Expiration timestamp
 	TrafficReset         string               `json:"trafficReset" form:"trafficReset" gorm:"default:never;index:idx_enable_traffic_reset,priority:2" validate:"omitempty,oneof=never hourly daily weekly monthly"` // Traffic reset schedule
@@ -434,6 +440,20 @@ func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 	if i.Protocol == Hysteria {
 		if healed, ok := HealHysteriaStreamVersion(streamSettings); ok {
 			streamSettings = healed
+		}
+	}
+	// Per-inbound traffic coefficient (see coefficient.go): on a local
+	// inbound whose coefficient differs from 1, hand Xray a derived
+	// identity per client so it counts this inbound's traffic separately.
+	// This is the single choke point for every Xray-facing config
+	// (full config, hot-diff, and hot AddInbound all go through here),
+	// so no path can hand Xray the plain email on a coefficient inbound.
+	// Stored settings and the clients table keep the master email.
+	// XrayEmail already returns the master email unchanged for inbounds
+	// the coefficient does not apply to, so the rewrite is a no-op there.
+	if i.EffectiveTrafficCoefficient() != 1 {
+		if rewritten, ok := rewriteSettingsClientEmails(settings, i.XrayEmail); ok {
+			settings = rewritten
 		}
 	}
 	return &xray.InboundConfig{

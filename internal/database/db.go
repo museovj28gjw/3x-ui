@@ -124,6 +124,14 @@ func migrateInboundExcludeFromSubColumn() error {
 	return migrator.AddColumn(&model.Inbound{}, "ExcludeFromSub")
 }
 
+func migrateInboundTrafficCoefficientColumn() error {
+	migrator := db.Migrator()
+	if !migrator.HasTable(&model.Inbound{}) || migrator.HasColumn(&model.Inbound{}, "traffic_coefficient") {
+		return nil
+	}
+	return migrator.AddColumn(&model.Inbound{}, "TrafficCoefficient")
+}
+
 func migrateInboundPreserveClientTrafficColumn(tx *gorm.DB) error {
 	migrator := tx.Migrator()
 	if !migrator.HasTable(&model.Inbound{}) || migrator.HasColumn(&model.Inbound{}, "preserve_client_traffic") {
@@ -162,6 +170,9 @@ func initModels() error {
 		return err
 	}
 	if err := migrateInboundExcludeFromSubColumn(); err != nil {
+		return err
+	}
+	if err := migrateInboundTrafficCoefficientColumn(); err != nil {
 		return err
 	}
 	if err := migrateInboundPreserveClientTrafficColumn(db); err != nil {

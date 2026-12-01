@@ -152,6 +152,17 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 	if err != nil {
 		return fmt.Errorf("resolve client traffic identities: %w", err)
 	}
+	// Per-inbound traffic coefficient (see model/coefficient.go): Xray
+	// reports a derived email per coefficient inbound; map it back to the
+	// master email and scale by the inbound's coefficient before the DB
+	// load, because client_traffics is keyed by master email. Returns a
+	// fresh slice — the input rows are not mutated (the traffic job
+	// retains the original sample for retry, and mutating it would
+	// double-scale on retry).
+	traffics, err = applyTrafficCoefficients(tx, traffics)
+	if err != nil {
+		return fmt.Errorf("apply traffic coefficients: %w", err)
+	}
 
 	emails := make([]string, 0, len(traffics))
 	for _, traffic := range traffics {
@@ -269,6 +280,91 @@ func canonicalizeClientTraffic(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*
 	result := make([]*xray.ClientTraffic, 0, len(byEmail))
 	for _, traffic := range byEmail {
 		result = append(result, traffic)
+	}
+	return result, nil
+}
+
+// applyTrafficCoefficients maps Xray-reported client traffic back to master
+// emails and scales it by each inbound's traffic coefficient (see
+// model/coefficient.go). Input rows must already be canonicalized (one row
+// per Xray email). It returns a fresh slice and never mutates its input.
+// A derived email ("master#ib-<id>") is mapped to its master and scaled by
+// that inbound's EffectiveTrafficCoefficient (1 when the inbound no longer
+// exists or has coefficient 1, so traffic is never silently dropped when a
+// coefficient is lowered or an inbound is deleted mid-poll). Plain emails
+// pass through unchanged. Rows mapping to the same master are summed, so a
+// client on several inbounds lands in one row per master email.
+func applyTrafficCoefficients(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*xray.ClientTraffic, error) {
+	hasDerived := false
+	for _, traffic := range traffics {
+		if traffic != nil && model.IsDerivedXrayEmail(traffic.Email) {
+			hasDerived = true
+			break
+		}
+	}
+	if !hasDerived {
+		return traffics, nil
+	}
+
+	inboundIDs := make([]int, 0, len(traffics))
+	seen := make(map[int]struct{}, len(traffics))
+	for _, traffic := range traffics {
+		if traffic == nil {
+			continue
+		}
+		if _, id, ok := model.ParseDerivedXrayEmail(traffic.Email); ok {
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				inboundIDs = append(inboundIDs, id)
+			}
+		}
+	}
+	coeffByID := make(map[int]float64, len(inboundIDs))
+	if len(inboundIDs) > 0 {
+		var inbounds []*model.Inbound
+		if err := tx.Model(model.Inbound{}).Where("id IN ?", inboundIDs).Find(&inbounds).Error; err != nil {
+			return nil, err
+		}
+		for _, inbound := range inbounds {
+			if inbound != nil {
+				coeffByID[inbound.Id] = inbound.EffectiveTrafficCoefficient()
+			}
+		}
+	}
+
+	byEmail := make(map[string]*xray.ClientTraffic, len(traffics))
+	result := make([]*xray.ClientTraffic, 0, len(traffics))
+	for _, traffic := range traffics {
+		if traffic == nil {
+			continue
+		}
+		email := traffic.Email
+		up, down := traffic.Up, traffic.Down
+		if master, id, ok := model.ParseDerivedXrayEmail(email); ok {
+			// Unknown inbound (deleted) counts 1x; a coefficient-1 inbound
+			// also maps back unscaled, so lowering a coefficient mid-poll
+			// never drops the traffic that is still arriving derived.
+			if coeff, found := coeffByID[id]; found {
+				up = model.ScaleTraffic(up, coeff)
+				down = model.ScaleTraffic(down, coeff)
+			}
+			email = master
+		}
+		current := byEmail[email]
+		if current == nil {
+			copy := *traffic
+			copy.Email = email
+			copy.Up = up
+			copy.Down = down
+			copy.TuicUUID = ""
+			copy.TuicInboundId = 0
+			byEmail[email] = &copy
+			result = append(result, &copy)
+			continue
+		}
+		current.Up += up
+		current.Down += down
+		current.Enable = current.Enable || traffic.Enable
 	}
 	return result, nil
 }

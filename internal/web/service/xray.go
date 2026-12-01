@@ -1455,7 +1455,54 @@ func (s *XrayService) GetOnlineUsers() ([]xray.OnlineUser, bool, error) {
 		process.SetOnlineAPISupport(xray.OnlineAPISupported)
 		logger.Info("xray core supports the online-stats API; using connection-based onlines and access-log-free IP limit")
 	}
-	return users, true, nil
+	// Per-inbound traffic coefficient: the online-stats API reports the
+	// Xray-facing (possibly derived) email. Map it back to the master
+	// email here, at the service boundary, so every consumer (IP limiting,
+	// Discord, client paging, sub online status) sees the client instead
+	// of a phantom derived identity.
+	return mapOnlineUsersToMaster(users), true, nil
+}
+
+// mapOnlineUsersToMaster maps Xray-reported online users back to master
+// emails (derived identities only exist in what Xray reports) and merges
+// entries that land on the same master, unioning their IPs (a client on
+// two coefficient inbounds has one entry per inbound). The returned users
+// are fresh copies; the input is not mutated.
+func mapOnlineUsersToMaster(users []xray.OnlineUser) []xray.OnlineUser {
+	indexByEmail := make(map[string]int, len(users))
+	result := make([]xray.OnlineUser, 0, len(users))
+	for _, u := range users {
+		email := u.Email
+		if master, _, ok := model.ParseDerivedXrayEmail(email); ok {
+			email = master
+		}
+		idx, exists := indexByEmail[email]
+		if !exists {
+			copy := u
+			copy.Email = email
+			copy.IPs = append([]xray.OnlineIP(nil), u.IPs...)
+			indexByEmail[email] = len(result)
+			result = append(result, copy)
+			continue
+		}
+		// Union IPs, keeping the latest LastSeen per IP.
+		current := &result[idx]
+		seen := make(map[string]int, len(current.IPs)+len(u.IPs))
+		for i, ip := range current.IPs {
+			seen[ip.IP] = i
+		}
+		for _, ip := range u.IPs {
+			if i, ok := seen[ip.IP]; ok {
+				if ip.LastSeen > current.IPs[i].LastSeen {
+					current.IPs[i].LastSeen = ip.LastSeen
+				}
+				continue
+			}
+			seen[ip.IP] = len(current.IPs)
+			current.IPs = append(current.IPs, ip)
+		}
+	}
+	return result
 }
 
 // BalancerStatus is the live view of one balancer for the panel UI. Running

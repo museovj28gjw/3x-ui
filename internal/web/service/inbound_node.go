@@ -954,6 +954,11 @@ func (s *InboundService) setRemoteTrafficLocked(nodeID int, snap *runtime.Traffi
 					Remark:                snapIb.Remark,
 					SubSortIndex:          normalizeSubSortIndex(snapIb.SubSortIndex),
 					ExcludeFromSub:        snapIb.ExcludeFromSub,
+					// Per-inbound traffic coefficient is local-only: the
+					// node's own panel scales its accounting (its snapshot
+					// reports master emails), so the central mirror is
+					// always counted 1x and never derives identities.
+					TrafficCoefficient:    1,
 					Total:                 snapIb.Total,
 					ExpiryTime:            snapIb.ExpiryTime,
 					Up:                    snapIb.Up,
