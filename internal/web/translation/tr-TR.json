@@ -693,6 +693,8 @@
         "subSortIndexHelp": "Bu gelen bağlantının linklerinin abonelik çıktısındaki (abonelik sayfası ve istemci uygulamaları) konumu. Küçük değerler önce gelir; eşit değerlerde oluşturulma sırası korunur. Paneldeki gelen bağlantı listesini etkilemez.",
         "excludeFromSub": "Aboneliklerden hariç tut",
         "excludeFromSubHelp": "Bu inbound bağlantılarını abonelik çıktısından gizler; inbound etkin ve çalışır durumda kalır.",
+        "trafficCoefficient": "Traffic coefficient",
+        "trafficCoefficientHelp": "Multiplier applied to this inbound's traffic when counting it against a client's quota. 1 counts normally, 2 counts double. Local Xray inbounds only; node inbounds always count 1x.",
         "disableFlow": "XTLS akışını devre dışı bırak",
         "disableFlowHelp": "Taşıması flow destekliyor olsa bile (ör. VLESS şifrelemeli, tünellenmiş bir XHTTP inbound) bu inbound'u otomatik xtls-rprx-vision eklemenin dışında tut. İstemciler aynı abonelikteki diğer uygun inbound'larda Vision'ı korur. Yalnızca VLESS.",
         "shareAddrStrategyOptions": {
