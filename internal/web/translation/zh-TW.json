@@ -744,6 +744,8 @@
         "subSortIndexHelp": "此入站的連結在訂閱輸出（訂閱頁面和客戶端應用）中的位置。數值越小越靠前；數值相同時保持建立順序。不影響面板中的入站清單。",
         "excludeFromSub": "從訂閱中排除",
         "excludeFromSubHelp": "從訂閱輸出中隱藏此入站的連結，同時保持入站啟用並繼續運作。",
+        "trafficCoefficient": "Traffic coefficient",
+        "trafficCoefficientHelp": "Multiplier applied to this inbound's traffic when counting it against a client's quota. 1 counts normally, 2 counts double. Local Xray inbounds only; node inbounds always count 1x.",
         "disableFlow": "停用 XTLS flow",
         "disableFlowHelp": "讓此入站略過自動注入 xtls-rprx-vision，即使其傳輸支援 flow（例如啟用 VLESS 加密的通道化 XHTTP 入站）。用戶端在同一訂閱中的其他可用入站上仍保留 Vision。僅限 VLESS。",
         "shareAddrStrategyOptions": {

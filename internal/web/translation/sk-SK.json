@@ -746,6 +746,8 @@
         "subSortIndexHelp": "Poradie odkazov tohto vstupu v odbere (klientska stránka a aplikácie). Nižšie hodnoty sa zobrazia skôr. Pri rovnakých hodnotách sa zachová poradie vytvorenia. Zoznam vstupov v paneli sa nemení.",
         "excludeFromSub": "Vynechať z odberu konfigurácií",
         "excludeFromSubHelp": "Skryť odkazy tohto vstupu v odbere konfigurácií. Vstup zostane zapnutý a funkčný.",
+        "trafficCoefficient": "Traffic coefficient",
+        "trafficCoefficientHelp": "Multiplier applied to this inbound's traffic when counting it against a client's quota. 1 counts normally, 2 counts double. Local Xray inbounds only; node inbounds always count 1x.",
         "disableFlow": "Vypnúť režim XTLS flow",
         "disableFlowHelp": "Nepridávať tomuto vstupu automaticky xtls-rprx-vision, ani keď ho prenos podporuje (napr. tunelovaný vstup XHTTP so šifrovaním VLESS). Ostatné podporované vstupy v rovnakom odbere si Vision ponechajú. Iba pre VLESS.",
         "shareAddrStrategyOptions": {
