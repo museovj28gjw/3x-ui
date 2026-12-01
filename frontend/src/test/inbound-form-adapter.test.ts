@@ -379,6 +379,46 @@ describe('disableFlow', () => {
   });
 });
 
+describe('trafficCoefficient', () => {
+  it('DBInbound constructor preserves trafficCoefficient from the API row', () => {
+    expect(new DBInbound({ trafficCoefficient: 2 }).trafficCoefficient).toBe(2);
+    expect(new DBInbound({ trafficCoefficient: 1 }).trafficCoefficient).toBe(1);
+  });
+
+  it('DBInbound defaults trafficCoefficient to 1 when the API omits it', () => {
+    expect(new DBInbound({ protocol: 'vless' }).trafficCoefficient).toBe(1);
+    expect(new DBInbound().trafficCoefficient).toBe(1);
+  });
+
+  it('rawInboundToFormValues reads trafficCoefficient and defaults to 1', () => {
+    expect(rawInboundToFormValues({ ...vlessRow, trafficCoefficient: 2 }).trafficCoefficient).toBe(2);
+    expect(rawInboundToFormValues(vlessRow).trafficCoefficient).toBe(1);
+  });
+
+  it('formValuesToWirePayload includes trafficCoefficient', () => {
+    const values = rawInboundToFormValues({ ...vlessRow, trafficCoefficient: 2 });
+    expect(formValuesToWirePayload(values).trafficCoefficient).toBe(2);
+  });
+
+  it('trafficCoefficient survives raw → DBInbound → values → payload (the edit round-trip)', () => {
+    const db = new DBInbound({ ...vlessRow, trafficCoefficient: 2 } as unknown as DBInboundInit);
+    const values = rawInboundToFormValues(db as unknown as RawInboundRow);
+    const payload = formValuesToWirePayload(values);
+    expect(payload.trafficCoefficient).toBe(2);
+  });
+
+  it('InboundDbFieldsSchema accepts decimals >= 0 and defaults to 1', () => {
+    const negative = InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: -1 });
+    expect(negative.success).toBe(false);
+    if (!negative.success) expect(negative.error.issues[0]?.path).toContain('trafficCoefficient');
+
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 0 }).success).toBe(true);
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 1.5 }).success).toBe(true);
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 2 }).success).toBe(true);
+    expect(InboundDbFieldsSchema.parse({}).trafficCoefficient).toBe(1);
+  });
+});
+
 describe('subSortIndex', () => {
   it('rawInboundToFormValues defaults to 1 when field is absent', () => {
     const values = rawInboundToFormValues({ ...vlessRow, subSortIndex: undefined });

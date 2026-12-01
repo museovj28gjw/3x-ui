@@ -889,6 +889,7 @@ export interface Inbound {
   subSortIndex: number;
   tag: string;
   total: number;
+  trafficCoefficient: number;
   trafficReset: string;
   trafficResetDay: number;
   up: number;

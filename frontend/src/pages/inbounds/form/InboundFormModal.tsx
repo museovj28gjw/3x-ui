@@ -789,6 +789,15 @@ export default function InboundFormModal({
         <Switch />
       </FormField>
 
+      <FormField
+        name="trafficCoefficient"
+        label={t('pages.inbounds.form.trafficCoefficient')}
+        tooltip={t('pages.inbounds.form.trafficCoefficientHelp')}
+        rules={{ validate: rhfZodValidate(InboundDbFieldsSchema.shape.trafficCoefficient) }}
+      >
+        <InputNumber min={0} step={0.5} placeholder="1" />
+      </FormField>
+
       {protocol === Protocols.VLESS && (
         <FormField
           name="disableFlow"

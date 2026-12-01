@@ -311,6 +311,19 @@ func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string
 	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
 		return nil
 	}
+	// Per-inbound traffic coefficient (see model/coefficient.go): hand Xray
+	// the derived identity so this inbound's traffic is counted separately.
+	// This is the choke point for every direct AddUser path (add, update,
+	// bulk, traffic re-enable). The hot-diff path already carries derived
+	// emails from GenXrayInboundConfig, and XrayEmail is idempotent, so an
+	// already-derived email is passed through unchanged. The caller's map
+	// is cloned before mutating so a reused map is not corrupted.
+	if email, ok := userMap["email"].(string); ok && email != "" {
+		if derived := ib.XrayEmail(email); derived != email {
+			userMap = maps.Clone(userMap)
+			userMap["email"] = derived
+		}
+	}
 	return l.withAPI(func(api *xray.XrayAPI) error {
 		if ib.Protocol == model.WireGuard {
 			if keepAlive, ok := userMap["keepAlive"].(string); ok {
@@ -346,6 +359,12 @@ func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string
 }
 
 func (l *Local) RemoveUser(_ context.Context, ib *model.Inbound, email string) error {
+	// Per-inbound traffic coefficient (see model/coefficient.go): Xray
+	// holds the client under the derived identity on a coefficient
+	// inbound, so removal must use it too — removing the master email
+	// would find nothing and leave the derived user live in the core.
+	// XrayEmail is a no-op for inbounds the coefficient does not apply to.
+	email = ib.XrayEmail(email)
 	if ib.Protocol == model.TUIC {
 		if l.deps.RequestReconcile != nil {
 			l.deps.RequestReconcile()

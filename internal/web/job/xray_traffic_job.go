@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -70,6 +71,39 @@ func splitMovedClientTraffics(clientTraffics []*xray.ClientTraffic) ([]*xray.Cli
 	return moved, emails, active
 }
 
+// mapClientTrafficsToMaster maps Xray-reported client traffic rows back to
+// master emails (derived identities only exist in what Xray reports) and
+// merges rows that land on the same master, summing their bytes. The
+// returned rows are fresh copies; the input is not mutated. Byte values are
+// the raw polled deltas (not coefficient-scaled) — this is only for the
+// online set and the live-speed websocket payload, whose per-email values
+// must match what the client actually moved this poll.
+func mapClientTrafficsToMaster(rows []*xray.ClientTraffic) []*xray.ClientTraffic {
+	byEmail := make(map[string]*xray.ClientTraffic, len(rows))
+	result := make([]*xray.ClientTraffic, 0, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		email := row.Email
+		if master, _, ok := model.ParseDerivedXrayEmail(email); ok {
+			email = master
+		}
+		current := byEmail[email]
+		if current == nil {
+			copy := *row
+			copy.Email = email
+			byEmail[email] = &copy
+			result = append(result, &copy)
+			continue
+		}
+		current.Up += row.Up
+		current.Down += row.Down
+		current.Enable = current.Enable || row.Enable
+	}
+	return result
+}
+
 // NewXrayTrafficJob creates a new traffic collection job instance.
 func NewXrayTrafficJob() *XrayTrafficJob {
 	return new(XrayTrafficJob)
@@ -108,6 +142,13 @@ func (j *XrayTrafficJob) Run() {
 		return
 	}
 	traffics, clientTraffics := sample.traffics, sample.clients
+	// Per-inbound traffic coefficient: Xray reports derived emails; map
+	// them back to master emails (merging rows that land on the same
+	// master) now that the sample is committed. The job clears its
+	// retained sample only on a successful commit, so this mapping can
+	// never affect a retry. The external inform, the online set, and the
+	// websocket payload below all work in master emails.
+	clientTraffics = mapClientTrafficsToMaster(clientTraffics)
 	if clientsDisabled {
 		j.xrayService.ApplyPendingDepletionRestart()
 		websocket.BroadcastInvalidate(websocket.MessageTypeInbounds)
@@ -140,6 +181,9 @@ func (j *XrayTrafficJob) Run() {
 	} else if apiMode {
 		idleOnline := make([]string, 0, len(onlineUsers))
 		for _, u := range onlineUsers {
+			// XrayService.GetOnlineUsers already maps derived emails back
+			// to master emails (see mapOnlineUsersToMaster), so u.Email
+			// is a master email here.
 			if !deltaActive[u.Email] {
 				activeEmails = append(activeEmails, u.Email)
 				idleOnline = append(idleOnline, u.Email)
