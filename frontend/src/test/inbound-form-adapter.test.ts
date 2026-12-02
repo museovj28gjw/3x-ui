@@ -391,7 +391,9 @@ describe('trafficCoefficient', () => {
   });
 
   it('rawInboundToFormValues reads trafficCoefficient and defaults to 1', () => {
-    expect(rawInboundToFormValues({ ...vlessRow, trafficCoefficient: 2 }).trafficCoefficient).toBe(2);
+    expect(rawInboundToFormValues({ ...vlessRow, trafficCoefficient: 2 }).trafficCoefficient).toBe(
+      2,
+    );
     expect(rawInboundToFormValues(vlessRow).trafficCoefficient).toBe(1);
   });
 
@@ -413,9 +415,20 @@ describe('trafficCoefficient', () => {
     if (!negative.success) expect(negative.error.issues[0]?.path).toContain('trafficCoefficient');
 
     expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 0 }).success).toBe(true);
-    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 1.5 }).success).toBe(true);
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 1.5 }).success).toBe(
+      true,
+    );
     expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 2 }).success).toBe(true);
     expect(InboundDbFieldsSchema.parse({}).trafficCoefficient).toBe(1);
+  });
+
+  it('InboundDbFieldsSchema rejects a coefficient above the 1000 cap', () => {
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 1000 }).success).toBe(
+      true,
+    );
+    expect(InboundDbFieldsSchema.partial().safeParse({ trafficCoefficient: 1001 }).success).toBe(
+      false,
+    );
   });
 });
 

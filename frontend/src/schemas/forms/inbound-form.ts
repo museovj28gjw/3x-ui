@@ -86,7 +86,7 @@ export const InboundDbFieldsSchema = z.object({
   // Per-inbound traffic coefficient: 1 = counted normally, 2 = counted
   // double. A stored 0 means "unset" and behaves as 1. Local Xray
   // inbounds only; node inbounds always count 1x.
-  trafficCoefficient: z.number().min(0).default(1),
+  trafficCoefficient: z.number().min(0).max(1000).default(1),
   disableFlow: z.boolean().default(false),
 });
 export type InboundDbFields = z.infer<typeof InboundDbFieldsSchema>;
