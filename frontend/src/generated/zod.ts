@@ -941,7 +941,7 @@ export const InboundSchema = z.object({
   subSortIndex: z.number().int(),
   tag: z.string(),
   total: z.number().int(),
-  trafficCoefficient: z.number().min(0),
+  trafficCoefficient: z.number().min(0).max(1000),
   trafficReset: z.enum(['never', 'hourly', 'daily', 'weekly', 'monthly']),
   trafficResetDay: z.number().int().min(1).max(31),
   up: z.number().int(),
