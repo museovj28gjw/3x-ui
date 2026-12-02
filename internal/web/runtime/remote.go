@@ -1014,10 +1014,6 @@ func wireInbound(ib *model.Inbound, remoteNodeID int) url.Values {
 	v.Set("remark", ib.Remark)
 	v.Set("subSortIndex", strconv.Itoa(ib.SubSortIndex))
 	v.Set("excludeFromSub", strconv.FormatBool(ib.ExcludeFromSub))
-	// Per-inbound traffic coefficient: the node applies it on its own
-	// Xray (deriving identities and scaling there), so it must travel
-	// with the inbound or the node's copy silently counts 1x.
-	v.Set("trafficCoefficient", strconv.FormatFloat(ib.TrafficCoefficient, 'f', -1, 64))
 	v.Set("enable", strconv.FormatBool(ib.Enable))
 	v.Set("expiryTime", strconv.FormatInt(ib.ExpiryTime, 10))
 	v.Set("listen", ib.Listen)

@@ -91,9 +91,10 @@ func TestDisconnectClientTemporarilyAllowsHysteria(t *testing.T) {
 // operations it is asked for and runs onOp inside each, where another job would act.
 type fakeCoreAPI struct {
 	command.UnimplementedHandlerServiceServer
-	mu   sync.Mutex
-	ops  []string
-	onOp func(op string)
+	mu     sync.Mutex
+	ops    []string
+	emails []string
+	onOp   func(op string)
 }
 
 func (f *fakeCoreAPI) AlterInbound(_ context.Context, req *command.AlterInboundRequest) (*command.AlterInboundResponse, error) {
@@ -101,13 +102,17 @@ func (f *fakeCoreAPI) AlterInbound(_ context.Context, req *command.AlterInboundR
 	if err != nil {
 		return nil, err
 	}
-	op := "add"
-	if _, ok := operation.(*command.RemoveUserOperation); ok {
-		op = "remove"
+	op, email := "add", ""
+	switch o := operation.(type) {
+	case *command.RemoveUserOperation:
+		op, email = "remove", o.Email
+	case *command.AddUserOperation:
+		email = o.GetUser().GetEmail()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, op)
+	f.emails = append(f.emails, email)
 	f.onOp(op)
 	return &command.AlterInboundResponse{}, nil
 }
@@ -185,5 +190,34 @@ func TestDisconnectClientTemporarilyDoesNotRestoreDroppedClient(t *testing.T) {
 				t.Fatalf("core saw %v, want %v", core.ops, tt.wantOps)
 			}
 		})
+	}
+}
+
+// A coefficient inbound holds the client in the core under "<email>#ib-<id>", so
+// the cycle must remove and re-add that identity; the master email finds nothing.
+func TestDisconnectClientTemporarilyUsesDerivedEmailOnCoefficientInbound(t *testing.T) {
+	setupIntegrationDB(t)
+	db := database.GetDB()
+	const email = "coef-limit-probe"
+	inbound := seedLinkedInboundWithClient(t, "coef-limit-probe-tag", email, 1)
+	inbound.TrafficCoefficient = 2
+	if err := db.Model(&model.ClientRecord{}).Where("email = ?", email).Update("enable", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&xray.ClientTraffic{InboundId: inbound.Id, Email: email, Enable: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	core := &fakeCoreAPI{onOp: func(string) {}}
+	startFakeCoreAPI(t, core)
+
+	clients := []model.Client{{Email: email, ID: "11111111-1111-1111-1111-111111111111", Enable: true}}
+	(&CheckClientIpJob{}).disconnectClientTemporarily(inbound, email, clients)
+
+	derived := model.DerivedXrayEmail(email, inbound.Id)
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if want := []string{derived, derived}; !slices.Equal(core.emails, want) {
+		t.Fatalf("core saw emails %v, want %v", core.emails, want)
 	}
 }

@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
 
@@ -76,6 +77,8 @@ func TestEffectiveTrafficCoefficient(t *testing.T) {
 		{"coefficient 2", &Inbound{Id: 13, Protocol: VLESS, TrafficCoefficient: 2}, 2},
 		{"coefficient 0 means unset, behaves as 1", &Inbound{Id: 13, Protocol: VLESS, TrafficCoefficient: 0}, 1},
 		{"negative is defensive 1", &Inbound{Id: 13, Protocol: VLESS, TrafficCoefficient: -1}, 1},
+		{"NaN is defensive 1", &Inbound{Id: 13, Protocol: VLESS, TrafficCoefficient: math.NaN()}, 1},
+		{"+Inf is defensive 1", &Inbound{Id: 13, Protocol: VLESS, TrafficCoefficient: math.Inf(1)}, 1},
 		{"node inbound is always 1", &Inbound{Id: 13, NodeID: &nodeID, Protocol: VLESS, TrafficCoefficient: 2}, 1},
 		{"wireguard is always 1", &Inbound{Id: 13, Protocol: WireGuard, TrafficCoefficient: 2}, 1},
 		{"mtproto is always 1", &Inbound{Id: 13, Protocol: MTProto, TrafficCoefficient: 2}, 1},
@@ -99,9 +102,13 @@ func TestScaleTraffic(t *testing.T) {
 	}{
 		{100, 1, 100},
 		{100, 2, 200},
-		{100, 0, 100}, // 0 means unset, behaves as 1
+		{100, 0, 100},   // 0 means unset, behaves as 1
 		{101, 1.5, 152}, // 151.5 rounds to 152
 		{0, 2, 0},
+		{1 << 62, 4, math.MaxInt64},       // would wrap negative without saturation
+		{100, math.Inf(1), math.MaxInt64}, // non-finite must never produce a negative count
+		{0, math.Inf(1), 0},               // 0 * Inf is NaN: keep the raw zero
+		{100, math.NaN(), 100},            // NaN is unusable: keep the raw value
 	}
 	for _, tc := range cases {
 		if got := ScaleTraffic(tc.raw, tc.coeff); got != tc.want {

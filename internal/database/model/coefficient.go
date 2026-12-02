@@ -105,13 +105,13 @@ func (i *Inbound) coefficientApplies() bool {
 // coefficient that was never set. A stored 0 is also treated as 1: the Go
 // zero value is 0, so a 0 must mean "unset", never "free" — otherwise any
 // inbound built in memory without the field would silently stop counting
-// traffic. Negative values are treated as 1 for the same reason (the API
-// validates gte=0, but the DB could hold anything).
+// traffic. Negative and non-finite values are treated as 1 for the same
+// reason (the API validates the range, but the DB could hold anything).
 func (i *Inbound) EffectiveTrafficCoefficient() float64 {
 	if !i.coefficientApplies() {
 		return 1
 	}
-	if i.TrafficCoefficient <= 0 {
+	if i.TrafficCoefficient <= 0 || math.IsNaN(i.TrafficCoefficient) || math.IsInf(i.TrafficCoefficient, 0) {
 		return 1
 	}
 	return i.TrafficCoefficient
@@ -182,10 +182,19 @@ func rewriteSettingsClientEmails(settings string, fn func(email string) string) 
 // ScaleTraffic multiplies raw byte counts by the coefficient, rounding to
 // the nearest whole byte. Rounding error is at most half a byte per poll.
 // A coefficient <= 0 is treated as 1 (unset), matching
-// EffectiveTrafficCoefficient.
+// EffectiveTrafficCoefficient. Results saturate instead of overflowing int64.
 func ScaleTraffic(raw int64, coefficient float64) int64 {
 	if coefficient <= 0 || coefficient == 1 {
 		return raw
 	}
-	return int64(math.Round(float64(raw) * coefficient))
+	scaled := math.Round(float64(raw) * coefficient)
+	switch {
+	case math.IsNaN(scaled):
+		return raw
+	case scaled >= math.MaxInt64:
+		return math.MaxInt64
+	case scaled <= math.MinInt64:
+		return math.MinInt64
+	}
+	return int64(scaled)
 }

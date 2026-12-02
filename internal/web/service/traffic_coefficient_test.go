@@ -190,3 +190,27 @@ func TestMapOnlineUsersToMaster(t *testing.T) {
 		t.Fatalf("input mutated: users[0].Email = %q", users[0].Email)
 	}
 }
+
+func TestValidateNodeTrafficCoefficient(t *testing.T) {
+	node := 7
+	cases := []struct {
+		name    string
+		nodeID  *int
+		coeff   float64
+		wantErr bool
+	}{
+		{"local inbound may scale", nil, 2, false},
+		{"node inbound at 1x", &node, 1, false},
+		{"node inbound unset", &node, 0, false},
+		{"node inbound cannot scale up", &node, 2, true},
+		{"node inbound cannot scale down", &node, 0.5, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateNodeTrafficCoefficient(&model.Inbound{NodeID: tc.nodeID, TrafficCoefficient: tc.coeff})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateNodeTrafficCoefficient err = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}

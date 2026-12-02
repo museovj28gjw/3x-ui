@@ -51,6 +51,14 @@ func (s *InboundService) runtimeFor(ib *model.Inbound) (runtime.Runtime, error) 
 	return mgr.RuntimeFor(ib.NodeID)
 }
 
+// The coefficient scales local Xray accounting only; a node counts its own traffic 1x.
+func validateNodeTrafficCoefficient(ib *model.Inbound) error {
+	if ib.NodeID == nil || ib.TrafficCoefficient == 0 || ib.TrafficCoefficient == 1 {
+		return nil
+	}
+	return fmt.Errorf("traffic coefficient is not supported on node inbounds (node %d)", *ib.NodeID)
+}
+
 // Check before the write transaction: a setting an older node cannot apply
 // would otherwise leave the whole node pending reconciliation.
 func (s *InboundService) validateNodeTrafficReset(ib, stored *model.Inbound) error {
@@ -937,23 +945,23 @@ func (s *InboundService) setRemoteTrafficLocked(nodeID int, snap *runtime.Traffi
 				}
 				reportedRemoteTagConflict.Delete(fmt.Sprintf("%d:%s", nodeID, snapIb.Tag))
 				newIb := model.Inbound{
-					UserId:                defaultUserId,
-					NodeID:                &nodeID,
-					OriginNodeGuid:        originGuidFor(snapIb),
-					Tag:                   chosenTag,
-					Listen:                snapIb.Listen,
-					Port:                  snapIb.Port,
-					Protocol:              snapIb.Protocol,
-					Settings:              snapIb.Settings,
-					StreamSettings:        snapIb.StreamSettings,
-					Sniffing:              snapIb.Sniffing,
-					TrafficReset:          snapIb.TrafficReset,
-					TrafficResetDay:       normalizeTrafficResetDay(snapIb.TrafficResetDay),
-					LastTrafficResetTime:  snapIb.LastTrafficResetTime,
-					Enable:                snapIb.Enable,
-					Remark:                snapIb.Remark,
-					SubSortIndex:          normalizeSubSortIndex(snapIb.SubSortIndex),
-					ExcludeFromSub:        snapIb.ExcludeFromSub,
+					UserId:               defaultUserId,
+					NodeID:               &nodeID,
+					OriginNodeGuid:       originGuidFor(snapIb),
+					Tag:                  chosenTag,
+					Listen:               snapIb.Listen,
+					Port:                 snapIb.Port,
+					Protocol:             snapIb.Protocol,
+					Settings:             snapIb.Settings,
+					StreamSettings:       snapIb.StreamSettings,
+					Sniffing:             snapIb.Sniffing,
+					TrafficReset:         snapIb.TrafficReset,
+					TrafficResetDay:      normalizeTrafficResetDay(snapIb.TrafficResetDay),
+					LastTrafficResetTime: snapIb.LastTrafficResetTime,
+					Enable:               snapIb.Enable,
+					Remark:               snapIb.Remark,
+					SubSortIndex:         normalizeSubSortIndex(snapIb.SubSortIndex),
+					ExcludeFromSub:       snapIb.ExcludeFromSub,
 					// Per-inbound traffic coefficient is local-only: the
 					// node's own panel scales its accounting (its snapshot
 					// reports master emails), so the central mirror is
