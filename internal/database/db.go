@@ -71,6 +71,7 @@ func allModels() []any {
 	return []any{
 		&model.User{},
 		&model.Inbound{},
+		&model.TrafficCoefficientRemainder{},
 		&model.OutboundTraffics{},
 		&model.Setting{},
 		&model.InboundClientIps{},

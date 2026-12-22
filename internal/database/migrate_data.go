@@ -65,6 +65,7 @@ func migrationModels() []any {
 		&model.XrayTrafficReceipt{},
 		&model.ClientTrafficWindow{},
 		&model.ClientChangeLog{},
+		&model.TrafficCoefficientRemainder{},
 	}
 }
 

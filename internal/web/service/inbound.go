@@ -2072,6 +2072,12 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if err != nil {
 		return inbound, false, err
 	}
+	// A zero coefficient in an update payload means the field was omitted
+	// (older client / partial API): 0 already means "unset" everywhere, so
+	// it must preserve the stored coefficient instead of silently resetting
+	// the effective coefficient to 1. The stored value is re-read inside
+	// the transaction below; this only records that it was omitted.
+	coefficientOmitted := inbound.TrafficCoefficient == 0
 	// Restore the stored NodeID before any host-scoped check so a node inbound
 	// stays scoped to its own node (the payload's nodeId is unreliable, often absent).
 	inbound.NodeID = oldInbound.NodeID
@@ -2145,6 +2151,12 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		}
 		running := *stored
 		oldInbound = stored
+		if coefficientOmitted {
+			inbound.TrafficCoefficient = stored.TrafficCoefficient
+		}
+		if err := validateNodeTrafficCoefficient(inbound); err != nil {
+			return err
+		}
 		storedFields, storedOK := settingsObject(stored.Settings)
 		fields, fieldsOK := settingsObject(inbound.Settings)
 		// encoded: inbound.Settings is fields' own encoding, so the steps below

@@ -38,6 +38,20 @@ import (
 // the coefficient and are always counted 1x; a coefficient must not be
 // set on an inbound that is synced to/from a node.
 
+// TrafficCoefficientRemainder stores the fractional byte left over after
+// scaling one client's traffic on one coefficient inbound, so rounding
+// error does not accumulate across polls (see ScaleTrafficWithRemainder).
+// Keyed by master email + inbound; up and down carry independent
+// remainders. Rows are written inside the traffic transaction, so a
+// rolled-back poll rolls its remainder back too. The table is created by
+// the panel's normal AutoMigrate; the install method is unchanged.
+type TrafficCoefficientRemainder struct {
+	MasterEmail   string  `gorm:"primaryKey;not null"`
+	InboundID     int     `gorm:"primaryKey;not null"`
+	UpRemainder   float64 `gorm:"not null;default:0"`
+	DownRemainder float64 `gorm:"not null;default:0"`
+}
+
 // derivedEmailSep separates the master email from the inbound id in a
 // derived Xray identity. The accounting layer only treats an email as
 // derived when the referenced inbound exists with a coefficient != 1,
@@ -197,4 +211,46 @@ func ScaleTraffic(raw int64, coefficient float64) int64 {
 		return math.MinInt64
 	}
 	return int64(scaled)
+}
+
+// ScaleTrafficWithRemainder is ScaleTraffic carrying the fractional part
+// across polls: remainder is the signed fraction of a byte left over from
+// previous deltas for the same client/inbound/direction, and the returned
+// remainder is what is left after this delta. Cumulative recorded traffic
+// therefore stays within half a byte of cumulative raw*coefficient instead
+// of drifting by up to half a byte per poll (coefficient 0.5 with 1-byte
+// deltas records 1, 0, 1, 0, ... — exactly half in total).
+// A coefficient <= 0 or == 1 records raw unchanged and keeps the remainder
+// for when a real coefficient applies again. Saturation and non-finite
+// defenses match ScaleTraffic; a saturated result clears the remainder.
+func ScaleTrafficWithRemainder(raw int64, coefficient, remainder float64) (int64, float64) {
+	if math.IsNaN(remainder) || math.IsInf(remainder, 0) {
+		remainder = 0
+	}
+	// Only the fractional part is meaningful; drop any whole bytes a
+	// corrupt stored value might carry.
+	remainder -= math.Trunc(remainder)
+	if coefficient <= 0 || coefficient == 1 {
+		return raw, remainder
+	}
+	if math.IsNaN(coefficient) || math.IsInf(coefficient, 0) {
+		return ScaleTraffic(raw, coefficient), remainder
+	}
+	scaled := float64(raw)*coefficient + remainder
+	switch {
+	case math.IsNaN(scaled):
+		return raw, remainder
+	case scaled >= math.MaxInt64:
+		return math.MaxInt64, 0
+	case scaled <= math.MinInt64:
+		return math.MinInt64, 0
+	}
+	rounded := math.Round(scaled)
+	if rounded >= math.MaxInt64 {
+		return math.MaxInt64, 0
+	}
+	if rounded <= math.MinInt64 {
+		return math.MinInt64, 0
+	}
+	return int64(rounded), scaled - rounded
 }

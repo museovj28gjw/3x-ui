@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -8,6 +9,8 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+
+	"gorm.io/gorm"
 )
 
 // Per-inbound traffic coefficient (see model/coefficient.go): a client on a
@@ -56,6 +59,51 @@ func TestAddTrafficAppliesPerInboundCoefficient(t *testing.T) {
 	var derivedRow xray.ClientTraffic
 	if err := db.Where("email = ?", derived).First(&derivedRow).Error; err == nil {
 		t.Fatalf("derived email %q got its own client_traffics row", derived)
+	}
+}
+
+func TestApplyTrafficCoefficientsCarriesRemainderAndRollsBack(t *testing.T) {
+	db := initTrafficTestDB(t)
+	ib := &model.Inbound{UserId: 1, Tag: "tunnel", Enable: true, Port: 44006, Protocol: model.VLESS, TrafficCoefficient: 0.5, Settings: `{"clients":[]}`}
+	if err := db.Create(ib).Error; err != nil {
+		t.Fatalf("seed inbound: %v", err)
+	}
+	derived := model.DerivedXrayEmail("alice", ib.Id)
+
+	// A rolled-back poll must not commit its remainder: the next poll
+	// behaves like the first sample, not the second.
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if _, err := applyTrafficCoefficients(tx, []*xray.ClientTraffic{{Email: derived, Up: 1, Down: 1}}); err != nil {
+			return err
+		}
+		return errors.New("force rollback")
+	})
+	if err == nil {
+		t.Fatal("transaction unexpectedly succeeded")
+	}
+
+	// Two committed 1-byte polls at coefficient 0.5 record 1 byte total
+	// per direction (per-poll rounding recorded 2).
+	var totalUp, totalDown int64
+	wantEach := []int64{1, 0}
+	for i := range 2 {
+		var scaled []*xray.ClientTraffic
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			scaled, err = applyTrafficCoefficients(tx, []*xray.ClientTraffic{{Email: derived, Up: 1, Down: 1}})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("applyTrafficCoefficients: %v", err)
+		}
+		if scaled[0].Up != wantEach[i] || scaled[0].Down != wantEach[i] {
+			t.Fatalf("poll %d scaled = (%d,%d), want (%d,%d) — rollback leaked its remainder", i, scaled[0].Up, scaled[0].Down, wantEach[i], wantEach[i])
+		}
+		totalUp += scaled[0].Up
+		totalDown += scaled[0].Down
+	}
+	if totalUp != 1 || totalDown != 1 {
+		t.Fatalf("scaled totals = (%d,%d), want (1,1)", totalUp, totalDown)
 	}
 }
 
@@ -152,6 +200,24 @@ func TestUpdateInboundPersistsTrafficCoefficient(t *testing.T) {
 	}
 	if reloaded.TrafficCoefficient != 1 {
 		t.Fatalf("reloaded coefficient = %v, want 1", reloaded.TrafficCoefficient)
+	}
+	// An update payload that omits trafficCoefficient arrives as 0
+	// (older client / partial API) and must preserve the stored value
+	// instead of silently resetting the effective coefficient to 1.
+	reloaded.TrafficCoefficient = 2
+	if _, _, err := inboundSvc.UpdateInbound(reloaded); err != nil {
+		t.Fatalf("UpdateInbound (set 2 again): %v", err)
+	}
+	reloaded.TrafficCoefficient = 0
+	if _, _, err := inboundSvc.UpdateInbound(reloaded); err != nil {
+		t.Fatalf("UpdateInbound (omitted coefficient): %v", err)
+	}
+	preserved, err := inboundSvc.GetInbound(ib.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preserved.TrafficCoefficient != 2 {
+		t.Fatalf("coefficient after omitted update = %v, want 2 (preserved)", preserved.TrafficCoefficient)
 	}
 }
 

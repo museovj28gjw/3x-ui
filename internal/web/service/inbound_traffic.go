@@ -332,6 +332,61 @@ func applyTrafficCoefficients(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*x
 		}
 	}
 
+	// Load the fractional remainders for every derived row that will
+	// actually be scaled (known inbound, coefficient != 1), so rounding
+	// error carries across polls instead of accumulating. Rows are keyed
+	// by master email + inbound and written back inside this transaction:
+	// a rolled-back poll rolls its remainder back with it, and a retried
+	// batch cannot double-count the fraction. Traffic accounting runs on
+	// the serialized writer lane (submitTrafficWriteBackground), so the
+	// read-modify-write below cannot race another poll.
+	type remainderKey struct {
+		master string
+		id     int
+	}
+	remainders := make(map[remainderKey]*model.TrafficCoefficientRemainder)
+	{
+		var keys []remainderKey
+		for _, traffic := range traffics {
+			if traffic == nil {
+				continue
+			}
+			master, id, ok := model.ParseDerivedXrayEmail(traffic.Email)
+			if !ok {
+				continue
+			}
+			if coeff, found := coeffByID[id]; !found || coeff == 1 {
+				continue
+			}
+			key := remainderKey{master, id}
+			if _, dup := remainders[key]; !dup {
+				remainders[key] = &model.TrafficCoefficientRemainder{MasterEmail: master, InboundID: id}
+				keys = append(keys, key)
+			}
+		}
+		if len(keys) > 0 {
+			// One query for the whole batch; the email/id cross product may
+			// load a few extra rows, which the map lookup below ignores.
+			emails := make([]string, 0, len(keys))
+			ids := make([]int, 0, len(keys))
+			for _, key := range keys {
+				emails = append(emails, key.master)
+				ids = append(ids, key.id)
+			}
+			var stored []model.TrafficCoefficientRemainder
+			if err := tx.Where("master_email IN ? AND inbound_id IN ?", emails, ids).Find(&stored).Error; err != nil {
+				return nil, err
+			}
+			for i := range stored {
+				key := remainderKey{stored[i].MasterEmail, stored[i].InboundID}
+				if _, wanted := remainders[key]; wanted {
+					remainders[key] = &stored[i]
+				}
+			}
+		}
+	}
+	dirtyRemainders := make(map[remainderKey]struct{})
+
 	byEmail := make(map[string]*xray.ClientTraffic, len(traffics))
 	result := make([]*xray.ClientTraffic, 0, len(traffics))
 	for _, traffic := range traffics {
@@ -344,9 +399,16 @@ func applyTrafficCoefficients(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*x
 			// Unknown inbound (deleted) counts 1x; a coefficient-1 inbound
 			// also maps back unscaled, so lowering a coefficient mid-poll
 			// never drops the traffic that is still arriving derived.
-			if coeff, found := coeffByID[id]; found {
-				up = model.ScaleTraffic(up, coeff)
-				down = model.ScaleTraffic(down, coeff)
+			if coeff, found := coeffByID[id]; found && coeff != 1 {
+				key := remainderKey{master, id}
+				row := remainders[key]
+				if row == nil {
+					row = &model.TrafficCoefficientRemainder{MasterEmail: master, InboundID: id}
+					remainders[key] = row
+				}
+				up, row.UpRemainder = model.ScaleTrafficWithRemainder(up, coeff, row.UpRemainder)
+				down, row.DownRemainder = model.ScaleTrafficWithRemainder(down, coeff, row.DownRemainder)
+				dirtyRemainders[key] = struct{}{}
 			}
 			email = master
 		}
@@ -365,6 +427,18 @@ func applyTrafficCoefficients(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*x
 		current.Up += up
 		current.Down += down
 		current.Enable = current.Enable || traffic.Enable
+	}
+	if len(dirtyRemainders) > 0 {
+		rows := make([]model.TrafficCoefficientRemainder, 0, len(dirtyRemainders))
+		for key := range dirtyRemainders {
+			rows = append(rows, *remainders[key])
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "master_email"}, {Name: "inbound_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"up_remainder", "down_remainder"}),
+		}).Create(&rows).Error; err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }
