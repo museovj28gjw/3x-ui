@@ -163,3 +163,15 @@ func TestGenXrayInboundConfigDerivesEmails(t *testing.T) {
 		t.Fatalf("GenXrayInboundConfig mutated stored settings")
 	}
 }
+
+func TestAddTrafficSaturating(t *testing.T) {
+	if got := AddTrafficSaturating(math.MaxInt64, 1); got != math.MaxInt64 {
+		t.Fatalf("overflow: got %d", got)
+	}
+	if got := AddTrafficSaturating(math.MaxInt64-5, 10); got != math.MaxInt64 {
+		t.Fatalf("near overflow: got %d", got)
+	}
+	if got := AddTrafficSaturating(100, 250); got != 350 {
+		t.Fatalf("normal: got %d", got)
+	}
+}

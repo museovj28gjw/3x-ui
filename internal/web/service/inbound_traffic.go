@@ -334,8 +334,8 @@ func canonicalizeClientTraffic(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*
 			byEmail[email] = &copy
 			continue
 		}
-		current.Up += traffic.Up
-		current.Down += traffic.Down
+		current.Up = model.AddTrafficSaturating(current.Up, traffic.Up)
+		current.Down = model.AddTrafficSaturating(current.Down, traffic.Down)
 		current.Enable = current.Enable || traffic.Enable
 	}
 	result := make([]*xray.ClientTraffic, 0, len(byEmail))
@@ -449,8 +449,8 @@ func applyTrafficCoefficients(tx *gorm.DB, traffics []*xray.ClientTraffic) ([]*x
 			result = append(result, &copy)
 			continue
 		}
-		current.Up += up
-		current.Down += down
+		current.Up = model.AddTrafficSaturating(current.Up, up)
+		current.Down = model.AddTrafficSaturating(current.Down, down)
 		current.Enable = current.Enable || traffic.Enable
 	}
 	return result, nil

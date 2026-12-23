@@ -198,3 +198,17 @@ func ScaleTraffic(raw int64, coefficient float64) int64 {
 	}
 	return int64(scaled)
 }
+
+// AddTrafficSaturating adds two byte counters, saturating at the int64
+// limits instead of wrapping. Scaled rows can individually saturate at
+// MaxInt64; summing several of them for one master email must not wrap
+// negative and undercount traffic.
+func AddTrafficSaturating(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return math.MinInt64
+	}
+	return a + b
+}

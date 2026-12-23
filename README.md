@@ -27,63 +27,62 @@
 
 ---
 
-## نصب
+## نصب — دو روش
 
-### روش درست: فقط باینری را جایگزین کنید
+### روش ۱: نصب خودکار از صفر (سرور خالی)
 
-**هرگز** اسکریپت نصب این فورک (`install.sh` / `update.sh`) را اجرا نکنید. اول 3x-ui رسمی را نصب کنید، بعد **فقط فایل باینری** را با نسخه‌ی ضریب‌دار عوض کنید.
-
-### مرحله ۱ — نصب 3x-ui رسمی
+یک دستور، مثل نصب رسمی:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh)
+bash <(curl -Ls https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/install.sh) v3.13.0-coefficient.1
 ```
 
-### مرحله ۲ — دانلود باینری ضریب‌دار
+اسکریپت همان جریان نصب رسمی است، فقط بسته را از همین فورک می‌گیرد و چک‌سام SHA256 را بررسی می‌کند. در پایان نام کاربری، رمز و مسیر پنل نمایش داده می‌شود.
+
+### روش ۲: پنل نصب است و اطلاعات کاربرها مهم است (فقط اضافه‌کردن قابلیت)
+
+دیتابیس و تنظیمات دست نمی‌خورند؛ فقط باینری پنل با نسخه‌ی ضریب‌دارِ همان نسخه (3.13.0) جایگزین می‌شود.
 
 ```bash
+# ۱) بکاپ کامل: دیتابیس + تنظیمات + باینری فعلی
+mkdir -p /root/x-ui-backup-$(date +%F-%H%M)
+cp -a /etc/x-ui /root/x-ui-backup-$(date +%F-%H%M)/etc-x-ui
+cp /usr/local/x-ui/x-ui /root/x-ui-backup-$(date +%F-%H%M)/x-ui.old
+
+# ۲) تعداد کلاینت و اینباند قبل از تغییر (برای مقایسه‌ی بعد)
+sqlite3 /etc/x-ui/x-ui.db "SELECT 'clients', COUNT(*) FROM clients; SELECT 'inbounds', COUNT(*) FROM inbounds;"
+
+# ۳) دانلود بسته‌ی معماری سرور + بررسی چک‌سام
 cd /tmp
-curl -L -o x-ui-linux-amd64.tar.gz "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient/x-ui-linux-amd64.1.tar.gz"
-```
+ARCH=$(uname -m); [ "$ARCH" = "x86_64" ] && ARCH=amd64; [ "$ARCH" = "aarch64" ] && ARCH=arm64
+curl -fLO "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/x-ui-linux-${ARCH}.tar.gz"
+curl -fLO "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/x-ui-linux-${ARCH}.tar.gz.sha256"
+sha256sum -c "x-ui-linux-${ARCH}.tar.gz.sha256"
 
-### مرحله ۳ — بررسی چک‌سام (SHA256)
-
-```bash
-echo "f0fb5d7d2cd7271609d4daf8940aa7ec1f20dc5562786f017ced2162bcce2a30  x-ui-linux-amd64.tar.gz" | sha256sum -c -
-```
-
-باید `OK` برگرداند. اگر `OK` نبود، فایل خراب است — دوباره دانلود کنید.
-
-### مرحله ۴ — جایگزینی فقط باینری
-
-> ⚠️ **مسیر درست باینری `/usr/local/x-ui/x-ui` است — نه `/usr/local/x-ui/bin/x-ui`.**
->
-> پوشه‌ی `bin/` مال Xray و فایل‌های Geo است و باینریِ آنجا اجرا نمی‌شود. اگر باینری را به مسیر اشتباه کپی کنید، پنل همچنان نسخه‌ی رسمی را سرو می‌کند و فیلد ضریب هرگز ظاهر نمی‌شود (این اشتباه را خودمان کردیم و ساعت‌ها وقت گرفت تا پیداش کنیم).
-
-```bash
+# ۴) توقف سرویس، جایگزینی فقط باینری، شروع
 systemctl stop x-ui
-cp /usr/local/x-ui/x-ui /root/x-ui.official-3.13.0.bak   # بکاپ نسخه‌ی رسمی
-tar -xzf x-ui-linux-amd64.tar.gz
+tar -xzf "x-ui-linux-${ARCH}.tar.gz"
 cp /tmp/x-ui/x-ui /usr/local/x-ui/x-ui && chmod 755 /usr/local/x-ui/x-ui
 systemctl start x-ui
 /usr/local/x-ui/x-ui -v
+
+# ۵) تعداد کلاینت و اینباند بعد از تغییر — باید با مرحله ۲ یکی باشد
+sqlite3 /etc/x-ui/x-ui.db "SELECT 'clients', COUNT(*) FROM clients; SELECT 'inbounds', COUNT(*) FROM inbounds;"
 ```
 
-خروجی باید `3.13.0` باشد.
+خروجی نسخه باید `3.13.0` باشد. وارد پنل شوید و یک اینباند را ویرایش کنید؛ در تب **Basics** فیلد **Traffic Coefficient** را می‌بینید. لینک‌ها و UUID کاربران عوض نمی‌شوند.
 
-### مرحله ۵ — بررسی در پنل
+> ⚠️ مسیر درست باینری `/usr/local/x-ui/x-ui` است، نه داخل پوشه‌ی `bin/` (آن پوشه مال Xray است).
 
-وارد پنل شوید، یک اینباند بسازید یا ویرایش کنید. در تب **Basics**، بین «Exclude from subscriptions» و «Disable XTLS flow»، فیلد **Traffic Coefficient** را می‌بینید.
-
----
-
-## برگرداندن به نسخه‌ی رسمی (Rollback)
+### برگرداندن (Rollback) روش ۲
 
 ```bash
 systemctl stop x-ui
-cp /root/x-ui.official-3.13.0.bak /usr/local/x-ui/x-ui
+cp /root/x-ui-backup-*/x-ui.old /usr/local/x-ui/x-ui
 systemctl start x-ui
 ```
+
+اگر دیتابیس هم آسیب دیده بود، از بکاپ مرحله ۱ برگردانید: `cp -a /root/x-ui-backup-*/etc-x-ui/. /etc/x-ui/` و بعد سرویس را شروع کنید.
 
 ---
 
@@ -97,7 +96,7 @@ sha256sum /usr/local/x-ui/x-ui
 ```
 باید این باشد:
 ```
-b8205f570dfd53e80c05baf6f961d89d08db66b0663c96c7a0742bdf1cbe91c2
+52658915ab00f4e08b57d8672c98ee0f293896c5c83290aa2396010b0f7d3092
 ```
 
 **۲) مطمئن شوید پروسس در حال اجرا با همان باینری است:**
@@ -123,15 +122,21 @@ systemctl start x-ui
 
 ## دانلود
 
-- **ریلیز:** [v3.13.0-coefficient](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.13.0-coefficient)
-- **فایل:** `x-ui-linux-amd64.1.tar.gz` (۲۹٬۴۶۵٬۱۷۷ بایت)
-- **SHA256 فایل tarball:** `f0fb5d7d2cd7271609d4daf8940aa7ec1f20dc5562786f017ced2162bcce2a30`
-- **SHA256 باینری داخل آن:** `b8205f570dfd53e80c05baf6f961d89d08db66b0663c96c7a0742bdf1cbe91c2`
+- **ریلیز:** [v3.13.0-coefficient.1](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.13.0-coefficient.1)
+- **فایل:** `x-ui-linux-amd64.tar.gz` و `x-ui-linux-arm64.tar.gz` + فایل‌های `.sha256` + `install.sh`
+- **SHA256 فایل tarball:** `76e0cde1bc67926c9a5351f6ccdeb77cd165d564d1a907d23ce0f77b97607e14`
+- **SHA256 باینری داخل آن:** `52658915ab00f4e08b57d8672c98ee0f293896c5c83290aa2396010b0f7d3092`
 
 ---
 
 ## نکات
 
 - این فورک فقط برای **استفاده‌ی شخصی** است.
-- اسکریپت‌های `install.sh` / `update.sh` / `x-ui.sh` در این فورک به آدرس‌های رسمی MHSanaei برگردانده شده‌اند تا نصب تصادفی از فورک انجام نشود — همیشه فقط باینری را جایگزین کنید.
+- اسکریپت‌های نصب/آپدیت این فورک به همین ریپو اشاره می‌کنند تا آپدیت از منوی پنل نسخه‌ی رسمی را جایگزین نکند.
 - بعد از هر بار `restart` کردن x-ui، اگر تنظیم خاصی (مثل `sub_sort_index` پیام dummy) با دستکاری مستقیم دیتابیس ست شده باشد، ممکن است برگردد — آن را دوباره ست کنید.
+
+## تست و محدودیت‌های شناخته‌شده
+
+- تست‌شده: بیلد واقعی فرانت‌اند، تست‌های ضریب (شامل باقی‌مانده‌ی اعشاری، حفظ ضریب هنگام ویرایش بدون فیلد، سقف و اشباع)، باینری استاتیک amd64/arm64، اجرای محلی پنل و پاسخ HTTP 200، چک‌سام بسته‌ها.
+- تست‌نشده: نصب واقعی روی سرور زنده، تست کامل همه‌ی پکیج‌ها، رفتار زنده با کلاینت واقعی روی هر دو معماری.
+- ضریب فقط روی اینباندهای لوکال Xray اعمال می‌شود؛ نود، WireGuard، MTProto، TUIC و AmneziaWG ضریب ۱ می‌مانند.

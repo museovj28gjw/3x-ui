@@ -172,8 +172,8 @@ func mapClientTrafficsToMaster(rows []*xray.ClientTraffic) []*xray.ClientTraffic
 			result = append(result, &copy)
 			continue
 		}
-		current.Up += row.Up
-		current.Down += row.Down
+		current.Up = model.AddTrafficSaturating(current.Up, row.Up)
+		current.Down = model.AddTrafficSaturating(current.Down, row.Down)
 		current.Enable = current.Enable || row.Enable
 	}
 	return result
