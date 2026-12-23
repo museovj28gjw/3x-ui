@@ -34,7 +34,7 @@
 یک دستور، مثل نصب رسمی:
 
 ```bash
-bash <(curl -Ls https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/install.sh) v3.13.0-coefficient.1
+bash <(curl -Ls https://raw.githubusercontent.com/museovj28gjw/3x-ui/coefficient-v3.13.0/install.sh) v3.13.0-coefficient.1
 ```
 
 اسکریپت همان جریان نصب رسمی است، فقط بسته را از همین فورک می‌گیرد و چک‌سام SHA256 را بررسی می‌کند. در پایان نام کاربری، رمز و مسیر پنل نمایش داده می‌شود.
@@ -55,8 +55,11 @@ sqlite3 /etc/x-ui/x-ui.db "SELECT 'clients', COUNT(*) FROM clients; SELECT 'inbo
 # ۳) دانلود بسته‌ی معماری سرور + بررسی چک‌سام
 cd /tmp
 ARCH=$(uname -m); [ "$ARCH" = "x86_64" ] && ARCH=amd64; [ "$ARCH" = "aarch64" ] && ARCH=arm64
-curl -fLO "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/x-ui-linux-${ARCH}.tar.gz"
-curl -fLO "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient.1/x-ui-linux-${ARCH}.tar.gz.sha256"
+BASE="https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets/v3.13.0-coefficient.1"
+curl -sfL "$BASE/x-ui-linux-${ARCH}.tar.gz.parts" -o parts.txt
+: > "x-ui-linux-${ARCH}.tar.gz"
+while read -r part; do curl -fL "$BASE/$part" >> "x-ui-linux-${ARCH}.tar.gz"; done < parts.txt
+curl -fLO "$BASE/x-ui-linux-${ARCH}.tar.gz.sha256"
 sha256sum -c "x-ui-linux-${ARCH}.tar.gz.sha256"
 
 # ۴) توقف سرویس، جایگزینی فقط باینری، شروع
