@@ -1,8 +1,8 @@
 # 3x-ui — فورک ضریب ترافیک (Traffic Coefficient)
 
-فورک **3x-ui نسخه 3.12.0** با قابلیت **ضریب ترافیک برای هر اینباند** (Per-Inbound Traffic Coefficient).
+فورک **3x-ui نسخه 3.13.0** با قابلیت **ضریب ترافیک برای هر اینباند** (Per-Inbound Traffic Coefficient).
 
-> بر پایه‌ی [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui) نسخه‌ی `v3.12.0`.
+> بر پایه‌ی [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui) نسخه‌ی `v3.13.0`.
 > این فورک فقط یک قابلیت اضافه می‌کند: **ضریب ترافیک**. بقیه‌ی امکانات دقیقاً همان 3x-ui رسمی است.
 
 ---
@@ -43,7 +43,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.
 
 ```bash
 cd /tmp
-curl -L -o x-ui-linux-amd64.tar.gz "https://github.com/museovj28gjw/3x-ui/releases/download/v3.12.0-coefficient/x-ui-linux-amd64.1.tar.gz"
+curl -L -o x-ui-linux-amd64.tar.gz "https://github.com/museovj28gjw/3x-ui/releases/download/v3.13.0-coefficient/x-ui-linux-amd64.1.tar.gz"
 ```
 
 ### مرحله ۳ — بررسی چک‌سام (SHA256)
@@ -62,14 +62,14 @@ echo "f0fb5d7d2cd7271609d4daf8940aa7ec1f20dc5562786f017ced2162bcce2a30  x-ui-lin
 
 ```bash
 systemctl stop x-ui
-cp /usr/local/x-ui/x-ui /root/x-ui.official-3.12.0.bak   # بکاپ نسخه‌ی رسمی
+cp /usr/local/x-ui/x-ui /root/x-ui.official-3.13.0.bak   # بکاپ نسخه‌ی رسمی
 tar -xzf x-ui-linux-amd64.tar.gz
 cp /tmp/x-ui/x-ui /usr/local/x-ui/x-ui && chmod 755 /usr/local/x-ui/x-ui
 systemctl start x-ui
 /usr/local/x-ui/x-ui -v
 ```
 
-خروجی باید `3.12.0` باشد.
+خروجی باید `3.13.0` باشد.
 
 ### مرحله ۵ — بررسی در پنل
 
@@ -81,7 +81,7 @@ systemctl start x-ui
 
 ```bash
 systemctl stop x-ui
-cp /root/x-ui.official-3.12.0.bak /usr/local/x-ui/x-ui
+cp /root/x-ui.official-3.13.0.bak /usr/local/x-ui/x-ui
 systemctl start x-ui
 ```
 
@@ -123,7 +123,7 @@ systemctl start x-ui
 
 ## دانلود
 
-- **ریلیز:** [v3.12.0-coefficient](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.12.0-coefficient)
+- **ریلیز:** [v3.13.0-coefficient](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.13.0-coefficient)
 - **فایل:** `x-ui-linux-amd64.1.tar.gz` (۲۹٬۴۶۵٬۱۷۷ بایت)
 - **SHA256 فایل tarball:** `f0fb5d7d2cd7271609d4daf8940aa7ec1f20dc5562786f017ced2162bcce2a30`
 - **SHA256 باینری داخل آن:** `b8205f570dfd53e80c05baf6f961d89d08db66b0663c96c7a0742bdf1cbe91c2`
