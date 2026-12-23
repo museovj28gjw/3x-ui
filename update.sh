@@ -564,6 +564,37 @@ verify_release_checksum() {
     return 1
 }
 
+# Coefficient fork: release binaries are hosted as split parts on the
+# release-assets branch (GitHub release asset upload is unavailable for this
+# fork). download_release_archive reassembles them and the caller verifies
+# the archive checksum exactly as before.
+download_release_archive() {
+    local tag="$1" archive="$2"
+    local base="${XUI_ASSETS_BASE:-https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets}/${tag}"
+    local name="x-ui-linux-$(arch).tar.gz"
+    local manifest part
+    manifest=$(mktemp) || return 1
+    if ! "${curl_cmd[@]}" -fLR --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 120 -o "${manifest}" "${base}/${name}.parts"; then
+        rm -f "${manifest}"
+        return 1
+    fi
+    : > "${archive}" || { rm -f "${manifest}"; return 1; }
+    while IFS= read -r part; do
+        [[ -z "${part}" ]] && continue
+        if ! "${curl_cmd[@]}" -fLR --retry 5 --retry-delay 3 --connect-timeout 15 --speed-limit 1 --speed-time 300 "${base}/${part}" >> "${archive}"; then
+            rm -f "${manifest}" "${archive}"
+            return 1
+        fi
+    done < "${manifest}"
+    rm -f "${manifest}"
+    [[ -s "${archive}" ]]
+}
+
+release_checksum_url() {
+    local tag="$1"
+    echo "${XUI_ASSETS_BASE:-https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets}/${tag}/x-ui-linux-$(arch).tar.gz"
+}
+
 update_x-ui() {
     local parent_dir
     parent_dir="$(dirname "${xui_folder}")"
@@ -603,14 +634,14 @@ update_x-ui() {
     [[ $release == "alpine" ]] && require_repo_files "${script_ref}" "x-ui.rc"
     stage_dir="$(mktemp -d "${parent_dir}/.x-ui-update-stage.XXXXXX")" || _fail "ERROR: Failed to create staging directory in ${parent_dir}"
     archive="${stage_dir}/x-ui-linux-$(arch).tar.gz"
-    "${curl_cmd[@]}" -fLRo "${archive}" "https://github.com/museovj28gjw/3x-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" 2> /dev/null
+    download_release_archive "${tag_version}" "${archive}" 2> /dev/null
     if [[ $? -ne 0 ]]; then
         _fail "ERROR: Failed to download x-ui, please be sure that your server can access GitHub"
     fi
     if [[ ! -s "${archive}" ]]; then
         _fail "ERROR: Downloaded x-ui release archive is empty, please be sure that your server can access GitHub"
     fi
-    verify_release_checksum "https://github.com/museovj28gjw/3x-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" "${archive}" "${requested_tag}" || _fail "ERROR: Release checksum verification failed. The current installation is untouched."
+    verify_release_checksum "$(release_checksum_url "${tag_version}")" "${archive}" "${requested_tag}" || _fail "ERROR: Release checksum verification failed. The current installation is untouched."
 
     # Extract and verify the release archive in staging BEFORE stopping or
     # modifying the live installation, so corrupt downloads never brick the panel.
