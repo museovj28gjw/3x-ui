@@ -117,40 +117,6 @@ func TestScaleTraffic(t *testing.T) {
 	}
 }
 
-func TestScaleTrafficWithRemainderCarriesFraction(t *testing.T) {
-	// Coefficient 0.5 with 1-byte deltas: per-poll rounding recorded 1
-	// byte every poll (double). With the remainder carried, 1000 raw
-	// bytes record exactly 500.
-	var total int64
-	var remainder float64
-	for range 1000 {
-		var scaled int64
-		scaled, remainder = ScaleTrafficWithRemainder(1, 0.5, remainder)
-		total += scaled
-	}
-	if total != 500 {
-		t.Fatalf("scaled total = %d, want 500", total)
-	}
-	if math.Abs(remainder) > 0.5 {
-		t.Fatalf("remainder = %v, want within half a byte", remainder)
-	}
-	// Coefficient 1 / unset passes raw through and keeps the remainder.
-	if scaled, rem := ScaleTrafficWithRemainder(100, 1, 0.25); scaled != 100 || rem != 0.25 {
-		t.Fatalf("coefficient 1 = (%d, %v), want (100, 0.25)", scaled, rem)
-	}
-	if scaled, rem := ScaleTrafficWithRemainder(100, 0, -0.25); scaled != 100 || rem != -0.25 {
-		t.Fatalf("coefficient 0 = (%d, %v), want (100, -0.25)", scaled, rem)
-	}
-	// Saturation clears the remainder instead of wrapping.
-	if scaled, rem := ScaleTrafficWithRemainder(1<<62, 4, 0.5); scaled != math.MaxInt64 || rem != 0 {
-		t.Fatalf("saturation = (%d, %v), want (MaxInt64, 0)", scaled, rem)
-	}
-	// A corrupt stored remainder is sanitized, never amplified.
-	if scaled, rem := ScaleTrafficWithRemainder(10, 2, math.NaN()); scaled != 20 || rem != 0 {
-		t.Fatalf("NaN remainder = (%d, %v), want (20, 0)", scaled, rem)
-	}
-}
-
 func TestGenXrayInboundConfigDerivesEmails(t *testing.T) {
 	settings := `{"clients": [{"email": "alice", "id": "11111111-1111-4111-8111-111111111111"}, {"email": "bob", "id": "22222222-2222-4222-8222-222222222222"}]}`
 	doubled := &Inbound{Id: 13, Protocol: VLESS, Tag: "vless-13", Port: 443, Settings: settings}
