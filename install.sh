@@ -1,4 +1,5 @@
 #!/bin/bash
+# coefficient fork v3.13.0 — per-inbound traffic coefficient
 
 red='\033[0;31m'
 green='\033[0;32m'
