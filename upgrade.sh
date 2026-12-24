@@ -5,14 +5,14 @@
 #
 # Usage:
 #   bash <(curl -Ls https://raw.githubusercontent.com/museovj28gjw/3x-ui/coefficient-v3.13.0/upgrade.sh)
-#   bash upgrade.sh [tag]          # default tag: v3.13.0-coefficient.1
+#   bash upgrade.sh [tag]          # default tag: v3.13.0-coefficient.2
 #
 # Env overrides (mainly for testing):
 #   XUI_BIN=/usr/local/x-ui/x-ui   XUI_ETC=/etc/x-ui   XUI_SERVICE=x-ui
 #   XUI_ASSETS_BASE=<url>          XUI_UPGRADE_DRY_RUN=1 (download+verify only)
 set -uo pipefail
 
-TAG="${1:-v3.13.0-coefficient.1}"
+TAG="${1:-v3.13.0-coefficient.2}"
 XUI_BIN="${XUI_BIN:-/usr/local/x-ui/x-ui}"
 XUI_ETC="${XUI_ETC:-/etc/x-ui}"
 ASSETS_BASE="${XUI_ASSETS_BASE:-https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets}"

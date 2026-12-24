@@ -565,8 +565,16 @@ func deriveUserEmail(ib *model.Inbound, userMap map[string]any) map[string]any {
 // is left behind in the core.
 func xrayEmailCandidates(ib *model.Inbound, email string) []string {
 	primary := ib.XrayEmail(email)
-	if !ib.CoefficientApplies() || email == "" || ib.Id <= 0 {
+	if email == "" || ib.Id <= 0 || ib.NodeID != nil {
 		return []string{primary}
+	}
+	if !ib.CoefficientApplies() {
+		// Coefficient may have been lowered 2->1 while the derived
+		// identity is still live in Xray; removal must try it too.
+		if master, id, ok := model.ParseDerivedXrayEmail(email); ok && id == ib.Id {
+			return []string{primary, master}
+		}
+		return []string{primary, model.DerivedXrayEmail(email, ib.Id)}
 	}
 	if master, id, ok := model.ParseDerivedXrayEmail(email); ok {
 		if id == ib.Id {
@@ -864,7 +872,7 @@ func (l *Local) RemoveUsers(ctx context.Context, ib *model.Inbound, emails []str
 			// live: the primary was missing, or this is a coefficient
 			// != 1 inbound where a pre-fix batch add may have left the
 			// master identity behind.
-			if err == nil && primaries[i] == emails[i] {
+			if err == nil && len(candidates[i]) < 2 {
 				continue
 			}
 			for _, alternate := range candidates[i][1:] {
@@ -874,6 +882,9 @@ func (l *Local) RemoveUsers(ctx context.Context, ib *model.Inbound, emails []str
 				}
 				if altErr == nil && xray.IsMissingUserErr(err) {
 					errs[i] = nil
+				}
+				if altErr != nil && !xray.IsMissingUserErr(altErr) && (err == nil || xray.IsMissingUserErr(err)) {
+					errs[i] = normalizeEmailError(altErr, alternate, emails[i])
 				}
 			}
 		}

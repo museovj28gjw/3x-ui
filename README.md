@@ -34,7 +34,7 @@
 یک دستور، مثل نصب رسمی:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/museovj28gjw/3x-ui/coefficient-v3.13.0/install.sh) v3.13.0-coefficient.1
+bash <(curl -Ls https://raw.githubusercontent.com/museovj28gjw/3x-ui/coefficient-v3.13.0/install.sh) v3.13.0-coefficient.2
 ```
 
 اسکریپت همان جریان نصب رسمی است، فقط بسته را از همین فورک می‌گیرد و چک‌سام SHA256 را بررسی می‌کند. در پایان نام کاربری، رمز و مسیر پنل نمایش داده می‌شود.
@@ -65,7 +65,7 @@ sqlite3 /etc/x-ui/x-ui.db "SELECT 'clients', COUNT(*) FROM clients; SELECT 'inbo
 # ۳) دانلود بسته‌ی معماری سرور + بررسی چک‌سام
 cd /tmp
 ARCH=$(uname -m); [ "$ARCH" = "x86_64" ] && ARCH=amd64; [ "$ARCH" = "aarch64" ] && ARCH=arm64
-BASE="https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets/v3.13.0-coefficient.1"
+BASE="https://raw.githubusercontent.com/museovj28gjw/3x-ui/release-assets/v3.13.0-coefficient.2"
 curl -sfL "$BASE/x-ui-linux-${ARCH}.tar.gz.parts" -o parts.txt
 : > "x-ui-linux-${ARCH}.tar.gz"
 while read -r part; do curl -fL "$BASE/$part" >> "x-ui-linux-${ARCH}.tar.gz"; done < parts.txt
@@ -135,7 +135,7 @@ systemctl start x-ui
 
 ## دانلود
 
-- **ریلیز:** [v3.13.0-coefficient.1](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.13.0-coefficient.1)
+- **ریلیز:** [v3.13.0-coefficient.2](https://github.com/museovj28gjw/3x-ui/releases/tag/v3.13.0-coefficient.2)
 - **فایل:** `x-ui-linux-amd64.tar.gz` و `x-ui-linux-arm64.tar.gz` + فایل‌های `.sha256` + `install.sh`
 - **SHA256 فایل tarball:** `76e0cde1bc67926c9a5351f6ccdeb77cd165d564d1a907d23ce0f77b97607e14`
 - **SHA256 باینری داخل آن:** `52658915ab00f4e08b57d8672c98ee0f293896c5c83290aa2396010b0f7d3092`
