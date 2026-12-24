@@ -1,12 +1,15 @@
 package service
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -262,5 +265,59 @@ func TestValidateNodeTrafficCoefficient(t *testing.T) {
 				t.Fatalf("validateNodeTrafficCoefficient err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// Regression: a client added through the normal batch path (AddUsers) to a
+// coefficient-2 inbound must be handed to Xray under the derived identity,
+// so 20 MB downloaded counts 40 MB against the client without waiting for
+// a core restart. The identity fed into accounting is the one captured
+// from the actual AddUsers call, never hardcoded.
+func TestBatchAddedClientCountsDoubleWithoutRestart(t *testing.T) {
+	db := initTrafficTestDB(t)
+	svc := &InboundService{}
+
+	ib := &model.Inbound{UserId: 1, Tag: "tunnel", Enable: true, Port: 44006, Protocol: model.VLESS, TrafficCoefficient: 2, Settings: `{"clients":[]}`}
+	if err := db.Create(ib).Error; err != nil {
+		t.Fatalf("seed inbound: %v", err)
+	}
+	if err := db.Create(&xray.ClientTraffic{Email: "alice", Enable: true}).Error; err != nil {
+		t.Fatalf("seed alice traffic: %v", err)
+	}
+
+	core := &trafficFakeCore{seeds: make(map[string][]uint32), failAdd: map[string]error{}}
+	local := startTrafficFakeLocal(t, core, nil)
+	user := map[string]any{"email": "alice", "id": "11111111-1111-1111-1111-111111111111"}
+	errs := local.AddUsers(context.Background(), ib, []runtime.UserAddOp{{User: user}})
+	if errs[0] != nil {
+		t.Fatalf("AddUsers: %v", errs[0])
+	}
+	if user["email"] != "alice" {
+		t.Fatalf("caller map mutated: email = %v, want alice", user["email"])
+	}
+
+	core.mu.Lock()
+	events := append([]string(nil), core.events...)
+	core.mu.Unlock()
+	var xrayEmail string
+	for _, event := range events {
+		if strings.HasPrefix(event, "add:tunnel:") {
+			xrayEmail = strings.TrimPrefix(event, "add:tunnel:")
+		}
+	}
+	if xrayEmail == "" {
+		t.Fatalf("no add captured, events = %v", events)
+	}
+	if xrayEmail == "alice" {
+		t.Fatal("Xray received the master email on a coefficient-2 inbound; traffic would count 1x until restart")
+	}
+
+	const twentyMB = 20 * 1024 * 1024
+	if _, _, err := svc.AddTraffic(nil, []*xray.ClientTraffic{{Email: xrayEmail, Down: twentyMB}}); err != nil {
+		t.Fatalf("AddTraffic: %v", err)
+	}
+	alice := readTraffic(t, db, "alice")
+	if alice.Down != 2*twentyMB {
+		t.Fatalf("alice down = %d, want %d (20 MB at coefficient 2)", alice.Down, 2*twentyMB)
 	}
 }

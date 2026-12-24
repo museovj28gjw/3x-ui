@@ -263,7 +263,10 @@ func (s *InboundService) applyTrafficMutationBatch(b *trafficMutationBatch) bool
 					if removed[plan.inbound.Tag] == nil {
 						removed[plan.inbound.Tag] = make(map[string]struct{})
 					}
-					removed[plan.inbound.Tag][plan.email] = struct{}{}
+					// DropInboundUsers matches the emails in the generated
+					// config, which carry the derived identity on a
+					// coefficient != 1 inbound (see model/coefficient.go).
+					removed[plan.inbound.Tag][plan.inbound.XrayEmail(plan.email)] = struct{}{}
 				}
 			case trafficDisableInbound:
 				err = rt.DelInbound(context.Background(), &plan.inbound)

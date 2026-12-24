@@ -536,6 +536,74 @@ func (l *Local) withUserAPIBatch(n int, fn func(api *xray.XrayAPI, target userMu
 	return errs
 }
 
+// deriveUserEmail returns a copy of userMap carrying the Xray-facing
+// identity for this inbound (see model/coefficient.go): the derived
+// "master#ib-<id>" email when the inbound's traffic coefficient != 1, the
+// plain master email otherwise. XrayEmail is idempotent, so an
+// already-derived email passes through unchanged. The caller's map is
+// cloned before mutating so a map reused across inbounds is not corrupted.
+func deriveUserEmail(ib *model.Inbound, userMap map[string]any) map[string]any {
+	email, ok := userMap["email"].(string)
+	if !ok || email == "" {
+		return userMap
+	}
+	derived := ib.XrayEmail(email)
+	if derived == email {
+		return userMap
+	}
+	clone := maps.Clone(userMap)
+	clone["email"] = derived
+	return clone
+}
+
+// xrayEmailCandidates returns the identities a client may be live under in
+// Xray on this inbound, most likely first: the identity the inbound's
+// current coefficient derives, then the alternate form. The alternate
+// covers coefficient changes (1->2 leaves the master email live, 2->1
+// leaves the derived email live) and users added under the master email
+// by the pre-fix batch path. Removal tries each in turn so no identity
+// is left behind in the core.
+func xrayEmailCandidates(ib *model.Inbound, email string) []string {
+	primary := ib.XrayEmail(email)
+	if !ib.CoefficientApplies() || email == "" || ib.Id <= 0 {
+		return []string{primary}
+	}
+	if master, id, ok := model.ParseDerivedXrayEmail(email); ok {
+		if id == ib.Id {
+			return []string{primary, master}
+		}
+		return []string{primary}
+	}
+	if primary != email {
+		return []string{primary, email}
+	}
+	return []string{primary, model.DerivedXrayEmail(email, ib.Id)}
+}
+
+// emailNormalizedError rewrites the derived Xray identity in an error
+// message back to the master email the caller passed in, preserving the
+// wrapped error chain. Callers match on strings like
+// fmt.Sprintf("User %s not found.", masterEmail); Xray reports the
+// derived identity it was handed, which must not leak into that contract.
+type emailNormalizedError struct {
+	msg string
+	err error
+}
+
+func (e *emailNormalizedError) Error() string { return e.msg }
+func (e *emailNormalizedError) Unwrap() error { return e.err }
+
+func normalizeEmailError(err error, xrayEmail, masterEmail string) error {
+	if err == nil || xrayEmail == "" || xrayEmail == masterEmail {
+		return err
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, xrayEmail) {
+		return err
+	}
+	return &emailNormalizedError{msg: strings.ReplaceAll(msg, xrayEmail, masterEmail), err: err}
+}
+
 func (l *Local) AddUser(ctx context.Context, ib *model.Inbound, userMap map[string]any) error {
 	if ib.Protocol == model.VLESS {
 		userMap = xray.WithInboundTestseed(string(ib.Protocol), ib.Settings, userMap)
@@ -562,20 +630,12 @@ func (l *Local) addPreparedUser(_ context.Context, ib *model.Inbound, userMap ma
 	if ib.Protocol == model.MTProto || ib.Protocol == model.AmneziaWG {
 		return nil
 	}
-	// Per-inbound traffic coefficient (see model/coefficient.go): hand Xray
-	// the derived identity so this inbound's traffic is counted separately.
-	// This is the choke point for every direct AddUser path (add, update,
-	// bulk, traffic re-enable). The hot-diff path already carries derived
-	// emails from GenXrayInboundConfig, and XrayEmail is idempotent, so an
-	// already-derived email is passed through unchanged. The caller's map
-	// is cloned before mutating so a reused map is not corrupted.
-	if email, ok := userMap["email"].(string); ok && email != "" {
-		if derived := ib.XrayEmail(email); derived != email {
-			userMap = maps.Clone(userMap)
-			userMap["email"] = derived
-		}
-	}
-	return l.withUserAPI(func(api *xray.XrayAPI, target userMutationTarget) error {
+	// Per-inbound traffic coefficient: hand Xray the derived identity so
+	// this inbound's traffic is counted separately (see deriveUserEmail).
+	masterEmail, _ := userMap["email"].(string)
+	userMap = deriveUserEmail(ib, userMap)
+	xrayEmail, _ := userMap["email"].(string)
+	err := l.withUserAPI(func(api *xray.XrayAPI, target userMutationTarget) error {
 		if ib.Protocol == model.WireGuard {
 			if keepAlive, ok := userMap["keepAlive"].(string); ok {
 				userMap = maps.Clone(userMap)
@@ -617,6 +677,7 @@ func (l *Local) addPreparedUser(_ context.Context, ib *model.Inbound, userMap ma
 		}
 		return err
 	})
+	return normalizeEmailError(err, xrayEmail, masterEmail)
 }
 
 func (l *Local) AddUsers(ctx context.Context, ib *model.Inbound, ops []UserAddOp) []error {
@@ -641,10 +702,20 @@ func (l *Local) AddUsers(ctx context.Context, ib *model.Inbound, ops []UserAddOp
 	}
 	testseed := xray.InboundTestseed(string(ib.Protocol), ib.Settings)
 	xrayOps := make([]xray.UserAddOp, len(ops))
+	masterEmails := make([]string, len(ops))
+	xrayEmails := make([]string, len(ops))
 	for i, op := range ops {
-		xrayOps[i] = xray.UserAddOp{User: xray.WithTestseed(op.User, testseed), Replace: op.Replace}
+		// Per-inbound traffic coefficient: the batch path is the normal
+		// client-create route, so it must hand Xray the same derived
+		// identity as AddUser and GenXrayInboundConfig. Without this a
+		// new client on a coefficient != 1 inbound counted 1x until the
+		// core restarted and rebuilt the config.
+		masterEmails[i], _ = op.User["email"].(string)
+		user := deriveUserEmail(ib, op.User)
+		xrayEmails[i], _ = user["email"].(string)
+		xrayOps[i] = xray.UserAddOp{User: xray.WithTestseed(user, testseed), Replace: op.Replace}
 	}
-	return l.withUserAPIBatch(len(ops), func(api *xray.XrayAPI, target userMutationTarget) []error {
+	results := l.withUserAPIBatch(len(ops), func(api *xray.XrayAPI, target userMutationTarget) []error {
 		results := api.AddUsers(string(ib.Protocol), ib.Tag, xrayOps, localUserBatchConcurrency)
 		retired := target.process != nil && target.process.Retired()
 		for i, op := range xrayOps {
@@ -655,6 +726,10 @@ func (l *Local) AddUsers(ctx context.Context, ib *model.Inbound, ops []UserAddOp
 		}
 		return results
 	})
+	for i := range results {
+		results[i] = normalizeEmailError(results[i], xrayEmails[i], masterEmails[i])
+	}
+	return results
 }
 
 func (l *Local) RemoveUser(ctx context.Context, ib *model.Inbound, email string) error {
@@ -679,8 +754,8 @@ func (l *Local) removeUser(_ context.Context, ib *model.Inbound, email string, e
 	}
 	confirmed := false
 	err := l.withUserAPI(func(api *xray.XrayAPI, target userMutationTarget) error {
-		confirmRemoval := target.confirmRemoval(ib.Tag, email)
 		if ib.Protocol == model.WireGuard {
+			confirmRemoval := target.confirmRemoval(ib.Tag, email)
 			err := api.RemoveWireguardUsers(ib.Tag, email)
 			if target.process != nil && target.process.Retired() {
 				if err == nil {
@@ -693,22 +768,49 @@ func (l *Local) removeUser(_ context.Context, ib *model.Inbound, email string, e
 			}
 			return err
 		}
-		err := api.RemoveUser(ib.Tag, email)
-		if target.process != nil && target.process.Retired() {
-			if err == nil || xray.UserRemovalConfirmed(err) {
-				return xray.ErrXrayNotRunning
+		// Per-inbound traffic coefficient: Xray holds the derived
+		// identity, not the master email callers pass in. Try every
+		// identity the client may be live under (see
+		// xrayEmailCandidates) so a coefficient change or a pre-fix
+		// batch add never leaves a live user behind in the core.
+		var lastErr error
+		removedAny := false
+		for _, candidate := range xrayEmailCandidates(ib, email) {
+			err := api.RemoveUser(ib.Tag, candidate)
+			if target.process != nil && target.process.Retired() {
+				if err == nil || xray.UserRemovalConfirmed(err) {
+					return xray.ErrXrayNotRunning
+				}
+				return normalizeEmailError(err, candidate, email)
 			}
-			return err
+			if xray.UserRemovalConfirmed(err) {
+				target.confirmRemoval(ib.Tag, candidate)()
+			}
+			if err == nil {
+				removedAny = true
+				if expected != nil && target.resolve != nil &&
+					target.process == expected && !target.ownerChanged() &&
+					!target.process.Retired() && target.process.IsRunning() {
+					confirmed = true
+				}
+				// At coefficient 1 the master identity was the live one;
+				// only a coefficient != 1 inbound can also hold the
+				// alternate (legacy) identity worth cleaning up.
+				if candidate == email && ib.EffectiveTrafficCoefficient() == 1 {
+					break
+				}
+				continue
+			}
+			if xray.IsMissingUserErr(err) {
+				lastErr = normalizeEmailError(err, candidate, email)
+				continue
+			}
+			return normalizeEmailError(err, candidate, email)
 		}
-		if xray.UserRemovalConfirmed(err) {
-			confirmRemoval()
+		if removedAny {
+			return nil
 		}
-		if err == nil && expected != nil && target.resolve != nil &&
-			target.process == expected && !target.ownerChanged() &&
-			!target.process.Retired() && target.process.IsRunning() {
-			confirmed = true
-		}
-		return err
+		return lastErr
 	})
 	if err != nil {
 		return false, err
@@ -736,12 +838,17 @@ func (l *Local) RemoveUsers(ctx context.Context, ib *model.Inbound, emails []str
 		}
 		return errs
 	}
-	return l.withUserAPIBatch(len(emails), func(api *xray.XrayAPI, target userMutationTarget) []error {
-		confirmRemovals := make([]func(), len(emails))
-		for i, email := range emails {
-			confirmRemovals[i] = target.confirmRemoval(ib.Tag, email)
-		}
-		errs := api.RemoveUsers(ib.Tag, emails, localUserBatchConcurrency)
+	// Per-inbound traffic coefficient: remove the derived identity Xray
+	// actually holds, falling back to the alternate form per client
+	// (see xrayEmailCandidates).
+	candidates := make([][]string, len(emails))
+	primaries := make([]string, len(emails))
+	for i, email := range emails {
+		candidates[i] = xrayEmailCandidates(ib, email)
+		primaries[i] = candidates[i][0]
+	}
+	results := l.withUserAPIBatch(len(emails), func(api *xray.XrayAPI, target userMutationTarget) []error {
+		errs := api.RemoveUsers(ib.Tag, primaries, localUserBatchConcurrency)
 		retired := target.process != nil && target.process.Retired()
 		for i, err := range errs {
 			if retired {
@@ -751,11 +858,31 @@ func (l *Local) RemoveUsers(ctx context.Context, ib *model.Inbound, emails []str
 				continue
 			}
 			if xray.UserRemovalConfirmed(err) {
-				confirmRemovals[i]()
+				target.confirmRemoval(ib.Tag, primaries[i])()
+			}
+			// Clean up the alternate identity too when it may still be
+			// live: the primary was missing, or this is a coefficient
+			// != 1 inbound where a pre-fix batch add may have left the
+			// master identity behind.
+			if err == nil && primaries[i] == emails[i] {
+				continue
+			}
+			for _, alternate := range candidates[i][1:] {
+				altErr := api.RemoveUser(ib.Tag, alternate)
+				if xray.UserRemovalConfirmed(altErr) {
+					target.confirmRemoval(ib.Tag, alternate)()
+				}
+				if altErr == nil && xray.IsMissingUserErr(err) {
+					errs[i] = nil
+				}
 			}
 		}
 		return errs
 	})
+	for i := range results {
+		results[i] = normalizeEmailError(results[i], primaries[i], emails[i])
+	}
+	return results
 }
 
 func (l *Local) AddClient(ctx context.Context, ib *model.Inbound, client model.Client) (ClientApplyResult, error) {

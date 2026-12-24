@@ -89,6 +89,12 @@ func IsDerivedXrayEmail(email string) bool {
 // silently ignored), and so are protocols with their own accounting
 // (WireGuard, MTProto, TUIC, AmneziaWG) whose traffic never passes
 // through Xray's per-user counters.
+// CoefficientApplies reports whether the per-inbound traffic coefficient
+// applies to this inbound (see coefficientApplies).
+func (i *Inbound) CoefficientApplies() bool {
+	return i.coefficientApplies()
+}
+
 func (i *Inbound) coefficientApplies() bool {
 	if i == nil || i.NodeID != nil {
 		return false
